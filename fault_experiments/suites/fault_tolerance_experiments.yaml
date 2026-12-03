@@ -1,0 +1,170 @@
+#   python fault_experiments/run_fault_experiments.py --suite experiments/suites/fault_tolerance_experiments.yaml --parallel 2
+#   python fault_experiments/analyze_faults.py --results resources/<task_type>/fault_tolerance
+#
+# Run a single block with --only, e.g. --only E1_ E4_
+name: fault_tolerance_experiments
+seeds: 5
+global_timeout: 2400
+stall_timeout: 180
+startup_timeout: 600
+
+base:
+  dataset:
+    #SDWPF: {task_type: regression, variable_target: Patv}
+    PRSA: {task_type: regression, variable_target: PM2.5}
+  n_nodes: 12
+  branching_factors: [3, 3, 3, 3, 3, 4]
+  fl_rounds: 15
+  use_tls: true
+  peer_response_timeout: 30
+  residual_diagnostics: false
+  algorithms:
+    FedDeltaVAR: {use: True}
+    FedDeltaVAR (Personalization): {use: False}
+  fault_tolerance:
+    plots: false
+    heartbeat_interval: 1.0
+    leader_timeout: 6.0
+
+experiments:
+  # ---------------------------------------------------------------- E1
+  # Failover: who takes over, how long it takes, at every critical point.
+  # -> table_failover, fig_timeline_*, fig_failover_breakdown
+  - name: E1_failover_hier_root
+    scenario: fault_experiments/scenarios/single_crash.yaml
+    scenario_params: {role: root, round: 5, restart_after: null}
+    overrides: {single_cluster: false, fault_tolerance: {protocol: fault_tolerant}}
+    matrix:
+      scenario.point: [after_aggregation, after_commit, after_partial_broadcast]
+
+  - name: E1_failover_hier_intermediate
+    scenario: fault_experiments/scenarios/single_crash.yaml
+    scenario_params: {role: intermediate, round: 5, restart_after: null}
+    overrides: {single_cluster: false, fault_tolerance: {protocol: fault_tolerant}}
+    matrix:
+      scenario.point: [after_aggregation, after_partial_broadcast]
+
+  - name: E1_failover_flat
+    scenario: fault_experiments/scenarios/single_crash.yaml
+    scenario_params: {role: root, round: 5, restart_after: null}
+    overrides: {single_cluster: true, fault_tolerance: {protocol: fault_tolerant}}
+    matrix:
+      scenario.point: [after_aggregation, after_partial_broadcast, during_election]
+
+  - name: E1_cascade
+    scenario: fault_experiments/scenarios/cascade_crash.yaml
+    scenario_params: {round: 5}
+    overrides: {fault_tolerance: {protocol: fault_tolerant}}
+    matrix:
+      topology: [hierarchical, flat]
+
+  - name: E1_crash_recovery
+    scenario: fault_experiments/scenarios/single_crash.yaml
+    scenario_params: {role: root, point: after_aggregation, round: 5, restart_after: 5}
+    overrides: {fault_tolerance: {protocol: fault_tolerant}}
+    matrix:
+      topology: [hierarchical, flat]
+
+  # ---------------------------------------------------------------- E2
+  # Correctness ablation: baseline protocol vs fault-tolerant protocol.
+  # -> table_correctness, fig_incorporation, fig_error_vs_cent
+  - name: E2_root_crash
+    scenario: fault_experiments/scenarios/single_crash.yaml
+    scenario_params: {role: root, point: after_partial_broadcast, round: 5, restart_after: null}
+    matrix: {topology: [hierarchical, flat], protocol: [baseline, fault_tolerant]}
+
+  - name: E2_intermediate_crash
+    scenario: fault_experiments/scenarios/single_crash.yaml
+    scenario_params: {role: intermediate, point: after_aggregation, round: 5, restart_after: null}
+    overrides: {single_cluster: false}
+    matrix: {protocol: [baseline, fault_tolerant]}
+
+  - name: E2_transient_disconnections
+    scenario: fault_experiments/scenarios/random_isolate.yaml
+    scenario_params: {rate: 0.1, duration: 10}
+    matrix: {topology: [hierarchical, flat], protocol: [baseline, fault_tolerant]}
+
+  - name: E2_message_loss
+    scenario: fault_experiments/scenarios/message_loss.yaml
+    scenario_params: {prob: 0.05}
+    matrix: {topology: [hierarchical, flat], protocol: [baseline, fault_tolerant]}
+
+  - name: E2_leaf_crashes
+    scenario: fault_experiments/scenarios/random_crash.yaml
+    scenario_params: {population: leaves, rate: 0.05, restart_after: null}
+    matrix: {topology: [hierarchical, flat], protocol: [baseline, fault_tolerant]}
+
+  - name: E2_partition
+    scenario: fault_experiments/scenarios/partition.yaml
+    scenario_params:
+      from_round: 5
+      to_round: 7
+      duration: 40
+      minority: "[N8, N9, N10, N11, N12]"
+      majority: "[N1, N2, N3, N4, N5, N6, N7]"
+    matrix: {topology: [hierarchical, flat], protocol: [baseline, fault_tolerant]}
+
+  # ---------------------------------------------------------------- E3
+  # Accuracy vs failure rate, FedDeltaVAR vs gradient baselines under the SAME
+  # failure schedule (crash-recovery: nodes come back after 5 s).
+  # population "leaves": any node (random); the list: the same 6 nodes always
+  # fail (biased dropouts, the case where FedAvg drifts towards the reliable nodes).
+  # -> fig_accuracy_vs_rate
+  - name: E3_accuracy
+    scenario: fault_experiments/scenarios/random_crash.yaml
+    scenario_params: {restart_after: 5}
+    overrides:
+      fault_tolerance: {protocol: fault_tolerant}
+      algorithms:
+        FedLSTM (FedAvg): {use: true}
+        FedLSTM (FedProx): {use: true}
+        FedDeltaVAR: {use: true}
+        FedDeltaVAR (Personalization): {use: false}
+        FedGRU (FedAvg): {use: true}
+        FedGRU (FedProx): {use: true}
+        FedLSTM (FedAvg): {use: true}
+        FedLSTM (FedProx): {use: true}
+    matrix:
+      topology: [hierarchical, flat]
+      scenario.population:
+        - {label: random, value: leaves}
+        - {label: biased, value: "[N2, N4, N6, N8, N10, N12]"}
+      scenario.rate: [0.0, 0.05, 0.1, 0.2, 0.3]
+    seeds: 3          # neural baselines are slow on CPU
+
+  # ---------------------------------------------------------------- E4
+  # Failure-detector timeout: detection speed vs needless failovers.
+  # -> fig_timeout_tradeoff
+  - name: E4_timeout_crash
+    scenario: fault_experiments/scenarios/single_crash.yaml
+    scenario_params: {role: root, point: after_aggregation, round: 5, restart_after: null}
+    overrides: {fault_tolerance: {protocol: fault_tolerant}}
+    matrix:
+      topology: [hierarchical, flat]
+      leader_timeout: [2.0, 4.0, 6.0, 10.0]
+    seeds: 3
+
+  - name: E4_timeout_slow
+    scenario: fault_experiments/scenarios/freeze_leader.yaml
+    scenario_params: {role: root, point: after_aggregation, round: 5, duration: 5}
+    overrides: {fault_tolerance: {protocol: fault_tolerant}}
+    matrix:
+      topology: [hierarchical, flat]
+      leader_timeout: [2.0, 4.0, 6.0, 10.0]
+    seeds: 3
+
+  # ---------------------------------------------------------------- E5
+  # Scale: control messages and time of one failover vs federation size.
+  # -> fig_control_messages
+  - name: E5_scale
+    scenario: fault_experiments/scenarios/single_crash.yaml
+    scenario_params: {role: root, point: after_aggregation, round: 5, restart_after: null}
+    overrides:
+      dataset: {SDWPF: {task_type: regression, variable_target: Patv}}
+      fault_tolerance: {protocol: fault_tolerant}
+      fl_rounds: 10
+      cluster_tree: null
+    matrix:
+      topology: [hierarchical, flat]
+      n_nodes: [10, 20, 40, 70]
+    seeds: 3

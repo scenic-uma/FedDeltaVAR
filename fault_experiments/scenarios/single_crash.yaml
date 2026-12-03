@@ -1,0 +1,12 @@
+# One coordinator (or leaf) crashes at a precise point of round ${round}.
+#   role : root | intermediate | leaf
+#   point: round_start | after_local_train | after_aggregation | after_commit
+#          | after_partial_broadcast | during_election (role root only)
+#   restart_after: null (crash-stop) or seconds (crash-recovery, fault-tolerant protocol)
+name: single_crash
+faults:
+  - type: crash
+    role: ${role}
+    point: ${point}
+    round: ${round}
+    restart_after: ${restart_after}

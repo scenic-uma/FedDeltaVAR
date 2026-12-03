@@ -1,0 +1,7 @@
+# Each protocol message is silently lost with probability ${prob}.
+name: message_loss
+faults:
+  - type: message_loss
+    prob: ${prob}
+    types: [request_contribution, contribution_response, subtree_round_start,
+            subtree_contribution, global_update_broadcast]

@@ -1,0 +1,9 @@
+# Transient disconnections: from round 2 on, every node (except N1) starts, in each
+# round, an isolation episode of ${duration} seconds with probability ${rate}.
+name: random_isolate
+faults:
+  - type: random_isolate
+    nodes: non_root
+    rate: ${rate}
+    duration: ${duration}
+    from_round: 2

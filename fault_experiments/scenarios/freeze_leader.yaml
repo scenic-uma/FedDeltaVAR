@@ -1,0 +1,9 @@
+# False positive: the coordinator is alive but silent for ${duration} s
+# (longer than the failure-detector timeout), then resumes as if nothing happened.
+name: freeze_leader
+faults:
+  - type: freeze
+    role: ${role}
+    point: ${point}
+    round: ${round}
+    duration: ${duration}

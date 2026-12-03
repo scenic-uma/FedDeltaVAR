@@ -1,0 +1,292 @@
+# ===========================================
+# GLOBAL EXPERIMENT CONFIGURATION
+# ===========================================
+# Dataset of the experiment (exactly one active). For each one: task_type and
+# the target variable. The results folder uses the dataset name.
+dataset:
+  #PRSA:                       # Beijing air quality, hourly, 12 stations
+  #  task_type: regression
+  #  variable_target: PM2.5
+  #STOCK-MARKET:              # NIFTY-50 stocks, 1-minute data
+  #  task_type: regression
+  #  variable_target: open
+  # WIND_FARM:                 # EDP wind farm (TURBINES), 10-minute data
+  #  task_type: regression
+  #  variable_target: Prod_LatestAvg_TotActPwr
+  SDWPF:                     # Baidu KDD Cup 2022 wind farm, 134 turbines
+    task_type: regression
+    variable_target: Patv
+  # SYNTH-VAR-H0.1:            # synthetic VAR(1), heterogeneity 0.1 (no files needed)
+  #  task_type: regression
+  #  variable_target: y
+
+# Inputs of the models (lags of which variables):
+# - univariable:   only the target series
+# - multivariable: the other variables, without the target
+# - var:           every variable, the target included (VAR model)
+prediction_mode: var # univariable, multivariable, var
+
+# Number of nodes (N1..Nn)
+n_nodes: 4
+
+# Base port (N1 -> base_port, N2 -> base_port+1, ...)
+base_port: 8000
+
+host: 127.0.0.1
+
+fl_rounds: 30
+
+# Seconds a coordinator waits for its children's contributions and evaluations
+# before treating the missing ones as unreachable for this round
+peer_response_timeout: 120
+
+# Minimum fraction of nodes that must contribute real data for a round to
+# be considered valid (0.0-1.0). E.g. 0.5 means at least half the peers.
+quorum_ratio: 0.5
+
+# Local epochs of the Keras models (FedGRU, FedLSTM, FedLinear): fixed per node,
+# from the lower bound (least capable node) to the upper one (most capable).
+nn_epochs_range: [10, 30]
+
+# Whether to encrypt node-to-node communication with TLS.
+use_tls: True
+
+# Maximum number of gossip rounds of every cluster election (each one: send the
+# known bids, wait up to 0.5 s + RTT). The gossip stops as soon as the bids of
+# every alive candidate of the cluster are known (usually after the first round).
+gossip_rounds: 3
+# Minimum / maximum number of samples drawn per local training round
+min_batch_size: 200
+max_batch_size: 300
+
+# Minimum number of samples a node must have in its batch to be allowed to
+# train in a given round. If below this threshold, the node sits out that
+# round (counts as no data) instead of training on too few samples.
+min_samples_to_train: 15
+
+# Topology. Nodes that are close in the network form fixed clusters; the
+# leader of each cluster is elected by gossip, bottom-up, among its members
+# (leader_election/cluster_election.py); the winner of the top cluster is the
+# root. Bid = [state version, b] with b from election_bid (capacity weighted
+# by the samples of the round, by default): the most capable up-to-date nodes
+# climb to the upper levels.
+# - single_cluster: true  -> every node in one cluster: one election among all
+#   nodes every round, with bid = capacity, pending data and noise.
+#   Results go to .../flat/
+# - single_cluster: false -> clusters of clusters. Results go to .../hierarchical/
+# The clusters are given by cluster_tree when it is set, otherwise by
+# branching_factors (balanced tree: its length is the number of levels and
+# each entry the max cluster size at that level; it must converge to a
+# single top cluster).
+# cluster_tree: nested lists of node names (must list N1..N<n_nodes> once):
+#   [N1, N2, N3]        a level-1 cluster: nearby nodes that elect their leader
+#   [[...], [...]]      a cluster of clusters: the sub-clusters' leaders elect its leader
+#   [N12]               a one-node cluster (its node is the leader, no messages)
+#   N10 (bare name inside a cluster of clusters)  a DISTANT node: far from
+#                       everyone, forms no cluster, never runs for leader and
+#                       only sends its contribution to the leader of that cluster
+single_cluster: False
+#branching_factors: [3, 3, 3, 3, 3, 4]
+#cluster_tree: [[N1, N2], [N3, N4]]
+cluster_tree: [[[N1, N2, N3, N4, N5, N6]], [[N7, N8, N9, N10, N11], [N12]]]
+#cluster_tree: [[[N1, N2, N3, N4, N5, N6]], [[N7, N8, N9, N10, N11], [N12]], [[N13, N14, N15, N16, N17], [N18, N19, N20]], [[N21, N22, N23, N24, N25], [N26]], [[N27, N28, N29, N30]]]
+#cluster_tree: [[[[[N1, N2, N3], [N4, N5]], [[N6, N7], [N8]]], [[[N9, N10], [N11, N12]], [[N13, N14], [N15]]]], [[[[N16, N17, N18], [N19, N20]], [[N21, N22], [N23]]], [[[N24, N25], [N26, N27]], [[N28, N29], [N30]]]]]
+#cluster_tree: [[[N1, N2, N3, N4, N5, N6]], [[N7, N8, N9, N10, N11], [N12]], [[N13, N14, N15, N16, N17], [N18, N19, N20]]]
+#cluster_tree: [[[N1, N2, N3, N4, N5], [N6, N7, N8, N9], [N10, N11, N12, N13, N14, N15]], [[N16, N17, N18], [N19, N20, N21, N22, N23], [N24, N25, N26, N27]], [[N28, N29, N30, N31, N32], [N33, N34, N35], [N36, N37, N38, N39, N40]]]
+
+# When the leaders are elected:
+# - on_failure : at the start and whenever the membership changes (a node is
+#   declared dead or rejoins).
+# - every_round: the whole tree is elected again before every round.
+election: every_round
+
+# Bid of every cluster election: [state version, b] (the most up-to-date node
+# always wins; among equally up-to-date nodes, the highest b):
+# - capacity_samples: b = capacity of the round = base capacity * samples of
+#   this round's batch / mean batch size ((min_batch_size + max_batch_size)/2).
+#   The base capacity is drawn at random once per node; the number of samples
+#   changes every round, so the capacity, and the leaders, change too.
+# - capacity: b = base capacity (fixed: the same nodes always win).
+election_bid: capacity_samples
+
+# How much node hardware capacity varies across the network: low, moderate, high, extreme, or None.
+nodes_capacity_heterogeneity: low
+
+# Min/max hardware capacity of a node (used by the leader elections and for the local epochs).
+nodes_capacity_range: [0.5, 15.0] 
+
+# Whether to simulate network latency when nodes exchange messages, instead of instant delivery.
+simulate_network_latency: True
+
+# Simulated network bandwidth (bits per second). None/0 disables this term (propagation-only).
+# Reference values:
+#   - Home WiFi: ~50-100 Mbps
+#   - Datacenter Ethernet: ~1-10 Gbps
+#   - Limited mobile/IoT network: ~1-10 Mbps
+bandwidth_bps: 10_000_000   # 10 Mbps
+
+# Simulated network (settings/network.py). Every node has a position in km;
+# the distance of a link gives its one-way latency:
+#   latency = base_latency_ms + latency_per_unit * distance_km  (+ size / bandwidth_bps)
+# Every fault-tolerance wait (failure detector, probes, pre-votes, elections,
+# subtree contributions) adds the round-trip latency of the link it waits on.
+# Positions not given in node_positions_km are generated from the clusters
+# (deterministic per run seed):
+#   - nodes of a level-1 cluster within intra_cluster_spread km of each other,
+#   - child clusters placed around their parent at a radius growing with the
+#     level, up to cluster_spread / 2 km for the top cluster,
+#   - distant nodes distant_node_km away from the cluster they are attached to.
+# Span (km) of the whole network.
+cluster_spread: 100.0
+
+# Max distance (km) between nodes of the same level-1 cluster.
+intra_cluster_spread: 5.0
+
+# Distance (km) of a distant node from the cluster it is attached to (default 0.4 * cluster_spread).
+distant_node_km: 40.0
+
+# Optional explicit positions (km) for some or all nodes, e.g.
+# node_positions_km: {N1: [0, 0], N2: [0.4, 0.2], N10: [55, 25]}
+
+# Fixed minimum one-way latency (ms) of every message, regardless of distance.
+base_latency_ms: 1.0
+
+# Additional one-way latency (ms) per km of distance between sender and receiver.
+latency_per_unit: 0.5
+
+# Number of independent repetitions of the full experiment.
+n_runs: 2
+
+# Fixed seed for reproducible experiments: capacity, epochs, and data batch sampling 
+global_seed: 42
+
+# Number of test windows used every round
+test_horizon: 80
+# True: the test windows move with the data (they come right after the data
+# already seen); False: fixed test windows at the end of the series
+use_walkforward_test: True 
+# Fraction of each round's batch kept apart as validation (early stopping of the
+# Keras models and choice of mu with personalization_mu: auto)
+val_split_fraction: 0.15   
+# Minimum batch size (rows) to keep a validation part at all
+val_split_min_rows: 30     
+
+# If True, each node starts the federated process automatically without
+# waiting for manual confirmation. If False, falls back to the
+# interactive "Start Federated Learning process (Y):" prompt.
+auto_start: True
+
+# Verbose logging
+verbose: True
+
+# Per-round residual diagnostics (Ljung-Box, BDS, entropy) on every node; slow,
+# can be switched off for long fault-tolerance experiment batches
+residual_diagnostics: False
+
+# ===========================================
+# ALGORITHM HYPERPARAMETERS
+# ===========================================
+algorithms:
+
+  FedDeltaVAR:
+    lambda_reg: 0.01                # ridge regularization lambda
+    lookback: 5                     # lags p
+    forgetting_factor: 1            # 1 = no forgetting; < 1 discounts old statistics
+    compress_symmetric: True        # send only the upper triangle of A_i
+    personalization: False
+    personalization_mu: 0.0         # fixed mu > 0, or auto (chosen on local validation data)
+    inverse_update: cholesky        # solver of P W = B:
+                                    # cholesky | cholesky_refined | smw_fixed | smw_legacy | inverse | pinvh
+    solver_diagnostics: False       # also run every other solver and record its accuracy
+    erank_diagnostics: False        # record the rank and spectrum of the aggregated matrices
+    erank_diagnostics_max_history: null   # rounds kept in memory for them (null: all)
+    numeric_checks: False           # extra checks of the eigenvalues of every update
+    penalty: constant
+    use: True
+
+  FedDeltaVAR (Personalization):
+    penalty: constant
+    numeric_checks: False
+    erank_diagnostics: True
+    erank_diagnostics_max_history: null
+    lambda_reg: 0.01
+    forgetting_factor: 1
+    lookback: 5
+    compress_symmetric: True
+    personalization: True 
+    personalization_mu: auto
+    inverse_update: cholesky        # solver of P W = B used for the model:
+                                    # cholesky | cholesky_refined | smw_fixed | smw_legacy | inverse | pinvh
+    solver_diagnostics: False        # also run every other solver and log its accuracy (global_results/solver_diagnostics.csv)
+    use: False
+  
+  # ==================================================================
+  # TIME-SERIES ALGORITHMS
+  # ==================================================================
+  FedGRU (FedAvg):
+    lookback: 5
+    task_type: regression
+    aggregation_method: FedAvg
+    use_early_stopping: True
+    use: True
+
+  FedGRU (FedProx):
+    lookback: 5
+    mu: 0.01
+    task_type: regression
+    aggregation_method: FedProx
+    use_early_stopping: True
+    use: False
+
+  FedLSTM (FedAvg):
+    lookback: 5
+    task_type: regression
+    aggregation_method: FedAvg
+    use_early_stopping: True
+    use: False
+
+  #FedLSTM (FedNova):
+  #  lookback: 5
+  #  task_type: regression
+  #  aggregation_method: FedNova
+  #  use_early_stopping: True
+  #  use: False
+
+  FedLSTM (FedProx):
+    lookback: 5
+    mu: 0.01
+    task_type: regression
+    aggregation_method: FedProx
+    use_early_stopping: True
+    use: False
+  
+  FedLinear (FedAvg):
+    lookback: 5
+    task_type: regression
+    aggregation_method: FedAvg
+    use_early_stopping: True
+    use: False
+
+# ===========================================
+# FAULT TOLERANCE
+# ===========================================
+# protocol:
+#   baseline       -> default, no fault-tolerance mechanisms
+#   fault_tolerant -> epochs + versioned state + high-water marks (exactly-once),
+#                     heartbeats/failure detector, a failed leader is declared dead
+#                     and the tree of the round is elected again, strict-majority quorum
+# Fault scenarios are selected with the FEDDELTA_FAULT_SCENARIO environment
+# variable (see fault_experiments/README_fault_tolerance.md); with no scenario
+# and instrument: False the baseline protocol runs without any extra logging.
+fault_tolerance:
+  protocol: baseline
+  instrument: False          # event log + exactly-once audit (forced on by the experiment runner)
+  heartbeat_interval: 1.0    # s
+  leader_timeout: 6.0        # s of coordinator silence before suspecting it
+  timeout_jitter: 0.5        # per-node random extra fraction of leader_timeout
+  probe_timeout: 2.0         # s to wait for ping/pong and pre-vote answers
+  unreachable_backoff: 10.0  # s a refused peer is not retried
+  connect_attempts: 2        # per send, fault-tolerant protocol only (baseline: 5)
+  persist_state: True        # crash-recovery: pending statistics and state on disk
+  max_quorum_retries: 30
+  plots: True                # per-round plots (disable for long experiment batches)

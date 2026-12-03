@@ -1,0 +1,11 @@
+# Every round from round 2 on, each node of the population crashes with
+# probability ${rate} at the start of the round (deterministic per seed).
+# restart_after: null -> crash-stop; a number -> crash-recovery after that many s.
+name: random_crash
+faults:
+  - type: random_crash
+    nodes: ${population}
+    rate: ${rate}
+    point: round_start
+    from_round: 2
+    restart_after: ${restart_after}

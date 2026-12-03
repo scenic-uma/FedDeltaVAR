@@ -1,0 +1,13 @@
+# Cascading failure: the coordinator crashes while aggregating round ${round};
+# the node that takes over crashes as soon as it starts coordinating the same round.
+name: cascade_crash
+faults:
+  - type: crash
+    role: root
+    point: after_aggregation
+    round: ${round}
+  - type: crash
+    role: root
+    point: round_start
+    round: ${round}
+    after: 0

@@ -1,0 +1,22 @@
+# ===========================================
+# ALGORITHM HYPERPARAMETERS
+# ===========================================
+Cent:
+  penalty: constant
+  lambda_reg: 0.01
+  cv_folds: 5
+  verbose: False
+  use: False
+
+# ==================================================================
+# TIME-SERIES ALGORITHMS
+# ==================================================================
+CentLSTM:
+  epochs: 10
+  tuning_epochs: 4
+  batch_size: 64
+  use_early_stopping: True
+  lookback: 5
+  task_type: regression
+  verbose: True
+  use: False

@@ -1,0 +1,42 @@
+# Personalization vs. node heterogeneity (synthetic VAR data, no injected faults).
+#
+#   python fault_experiments/run_fault_experiments.py --suite fault_experiments/suites/heterogeneity.yaml --parallel 2
+#   python analysis/accuracy/get_synthetic_personalization_metrics.py
+#
+# Every experiment uses the same synthetic VAR process family; only the
+# heterogeneity between nodes changes (SYNTH-VAR-H<value>, see
+# settings/loaders/synthetic.py). H0 = identically
+# distributed nodes. With the same seed, every level uses the same base process
+# and the same noise: only the node-specific departures are scaled.
+name: heterogeneity
+folder: heterogeneity
+seeds: 4
+global_timeout: 2400
+stall_timeout: 180
+startup_timeout: 600
+
+base:
+  n_nodes: 20
+  fl_rounds: 30
+  use_tls: true
+  peer_response_timeout: 30
+  residual_diagnostics: false
+  algorithms:
+    FedDeltaVAR: {use: true}
+    FedDeltaVAR (Personalization): {use: true}
+  fault_tolerance:
+    protocol: fault_tolerant
+    plots: false
+    instrument: true
+
+experiments:
+  - name: H0
+    overrides: {dataset: {SYNTH-VAR-H0: {task_type: regression, variable_target: y}}}
+  - name: H0.05
+    overrides: {dataset: {SYNTH-VAR-H0.05: {task_type: regression, variable_target: y}}}
+  - name: H0.1
+    overrides: {dataset: {SYNTH-VAR-H0.1: {task_type: regression, variable_target: y}}}
+  - name: H0.2
+    overrides: {dataset: {SYNTH-VAR-H0.2: {task_type: regression, variable_target: y}}}
+  - name: H0.4
+    overrides: {dataset: {SYNTH-VAR-H0.4: {task_type: regression, variable_target: y}}}

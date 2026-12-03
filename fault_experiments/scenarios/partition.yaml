@@ -1,0 +1,10 @@
+# Network partition from round ${from_round}, lasting ${duration} s: the minority side
+# (${minority}) cannot talk to the rest. Only the majority side may commit.
+name: partition
+faults:
+  - type: partition
+    rounds: [${from_round}, ${to_round}]
+    duration: ${duration}
+    groups:
+      - ${minority}
+      - ${majority}
